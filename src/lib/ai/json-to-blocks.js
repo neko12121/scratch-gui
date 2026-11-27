@@ -126,19 +126,81 @@ const mergeTemplateChildren = (target, source) => {
         target.appendChild(copy);
     }
 };
+const enrichTemplatesFromScratchBlocks = (templates, ScratchBlocks) => {
+    if (!ScratchBlocks || !ScratchBlocks.Workspace) return templates;
 
+    let workspace;
+    try {
+        workspace = new ScratchBlocks.Workspace();
+        workspace.isFlyout = true;
+
+        for (const type of Object.keys(templates)) {
+            let block;
+            try {
+                block = workspace.newBlock(type);
+
+                const doc = ScratchBlocks.Xml.blockToDom(block);
+                if (doc) {
+                    mergeTemplateChildren(templates[type], doc);
+                }
+
+                for (const input of block.inputList) {
+                    if (!input.name) continue;
+
+                    let tagName = null;
+
+                    if (input.type === ScratchBlocks.INPUT_VALUE) {
+                        tagName = 'value';
+                    } else if (input.type === ScratchBlocks.NEXT_STATEMENT ||
+                        input.type === ScratchBlocks.INPUT_STATEMENT) {
+                        tagName = 'statement';
+                    }
+
+                    if (!tagName) continue;
+
+                    const exists = Array.from(templates[type].children)
+                        .some(child =>
+                            child.nodeName === tagName &&
+                            child.getAttribute('name') === input.name
+                        );
+
+                    if (exists) continue;
+
+                    const inputElement = templates[type].ownerDocument.createElement(tagName);
+                    inputElement.setAttribute('name', input.name);
+                    templates[type].appendChild(inputElement);
+                }
+
+                block.dispose(false);
+            } catch (e) {
+                // Some blocks cannot be initialized in a headless workspace.
+            }
+        }
+    } catch (e) {
+        // Keep the original toolbox templates if runtime inspection fails.
+    } finally {
+        if (workspace && typeof workspace.dispose === 'function') {
+            workspace.dispose();
+        }
+    }
+
+    return templates;
+};
 let cachedToolboxXML = null;
+let cachedScratchBlocks = null;
 let cachedTemplates = null;
 
-const parseToolbox = toolboxXML => {
-    if (toolboxXML === cachedToolboxXML && cachedTemplates) return cachedTemplates;
+const parseToolbox = (toolboxXML, ScratchBlocks) => {
+    if (toolboxXML === cachedToolboxXML &&
+        ScratchBlocks === cachedScratchBlocks &&
+        cachedTemplates) return cachedTemplates;
+
     const templates = {};
     const collect = xmlText => {
         const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
         const blockEls = doc.getElementsByTagName('block');
         for (let i = 0; i < blockEls.length; i++) {
             const el = blockEls[i];
-            // Only top-level toolbox entries (direct children of <category>)
             if (el.parentNode && el.parentNode.nodeName !== 'category') continue;
             const type = el.getAttribute('type');
             if (!type) continue;
@@ -149,24 +211,27 @@ const parseToolbox = toolboxXML => {
             }
         }
     };
+
     try {
         collect(toolboxXML || '<xml></xml>');
         collect(FALLBACK_TEMPLATES);
+        enrichTemplatesFromScratchBlocks(templates, ScratchBlocks);
     } catch (e) {
-        // ignore, we'll just have no templates
+        // Keep available templates if runtime inspection fails.
     }
+
     cachedToolboxXML = toolboxXML;
+    cachedScratchBlocks = ScratchBlocks;
     cachedTemplates = templates;
     return templates;
 };
-
 /**
  * Compact catalog of blocks available in the current toolbox, for the AI prompt.
  * @param {string} toolboxXML toolbox XML
+ * @param {Blockly} ScratchBlocks Scratch Blocks instance
  * @returns {string} one line per opcode
- */
-const describeToolbox = toolboxXML => {
-    const templates = parseToolbox(toolboxXML);
+ */const describeToolbox = (toolboxXML, ScratchBlocks) => {
+    const templates = parseToolbox(toolboxXML, ScratchBlocks);
     return Object.keys(templates).map(type => {
         const el = templates[type];
         const parts = [];
@@ -194,15 +259,27 @@ const describeToolbox = toolboxXML => {
     })
         .join('\n');
 };
-
 const createEl = (doc, name) => doc.createElement(name);
 
 const setFieldText = (fieldEl, value) => {
-    fieldEl.textContent = String(value);
+    let fieldValue = String(value);
+
+    const shadow = fieldEl.parentNode;
+    if (shadow && shadow.nodeName === 'shadow' &&
+        shadow.getAttribute('type') === 'sensing_touchingobjectmenu' &&
+        fieldEl.getAttribute('name') === 'TOUCHINGOBJECTMENU') {
+        const menuValues = {
+            'mouse-pointer': '_mouse_',
+            'edge': '_edge_'
+        };
+        fieldValue = menuValues[fieldValue] || fieldValue;
+    }
+
+    fieldEl.textContent = fieldValue;
+
     // Variable fields: drop the id so Blockly looks the variable up by name
     if (fieldEl.hasAttribute('id')) fieldEl.removeAttribute('id');
 };
-
 // eslint-disable-next-line no-use-before-define
 const buildStack = (doc, templates, list, warnings) => {
     let first = null;
@@ -341,10 +418,11 @@ const normalizeProgram = json => {
  * Convert to scripts XML string.
  * @param {object} program normalized program
  * @param {string} toolboxXML current toolbox XML
+ * @param {Blockly} ScratchBlocks Scratch Blocks instance
  * @returns {{xml: string, warnings: string[]}} result
  */
-const programToXML = (program, toolboxXML) => {
-    const templates = parseToolbox(toolboxXML);
+const programToXML = (program, toolboxXML, ScratchBlocks) => {
+    const templates = parseToolbox(toolboxXML, ScratchBlocks);
     const doc = document.implementation.createDocument(null, 'xml', null);
     const root = doc.documentElement;
     const warnings = [];
@@ -357,7 +435,6 @@ const programToXML = (program, toolboxXML) => {
         warnings
     };
 };
-
 /**
  * Insert the program into the Blockly workspace. Undo (Ctrl+Z) reverts it in one step.
  * @param {object} ScratchBlocks scratch-blocks module
@@ -367,12 +444,15 @@ const programToXML = (program, toolboxXML) => {
  * @returns {{count: number, warnings: string[]}} result
  */
 const insertProgram = (ScratchBlocks, workspace, program, toolboxXML) => {
-    const {xml, warnings} = programToXML(program, toolboxXML);
+    const {xml, warnings} = programToXML(program, toolboxXML, ScratchBlocks);
     if (warnings.length) {
         throw new Error(`ブロックJSONに不整合があります。追加前に修正してください:\n${warnings.join('\n')}`);
     }
     const dom = ScratchBlocks.Xml.textToDom(xml);
-
+    console.log('[AI Events Debug]', {
+        enabled: ScratchBlocks.Events.isEnabled(),
+        listenerCount: workspace.getListeners().length
+    });
     ScratchBlocks.Events.setGroup(true);
     let count = 0;
     try {

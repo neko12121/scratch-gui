@@ -124,7 +124,7 @@ class AISidebar extends React.Component {
     buildRequestMessages (history) {
         const target = this.props.vm.editingTarget;
         const system = buildSystemMessage({
-            blockCatalog: describeToolbox(this.props.toolboxXML),
+            blockCatalog: describeToolbox(this.props.toolboxXML, AddonHooks.blockly),
             projectText: targetToText(target)
         });
         return [{role: 'system', content: system}].concat(
@@ -281,7 +281,11 @@ class AISidebar extends React.Component {
                 project.sprites.map(sprite => sprite.scripts)
             );
             scriptGroupsToValidate.filter(scripts => scripts.length).forEach((scripts, index) => {
-                const result = programToXML({mode: 'add', scripts: scripts}, this.props.toolboxXML);
+                                const result = programToXML(
+                    {mode: 'add', scripts: scripts},
+                    this.props.toolboxXML,
+                    AddonHooks.blockly
+                );
                 if (result.warnings.length) {
                     throw new Error(`スクリプト${index + 1}のブロック形式が正しくありません: ${result.warnings.join(' / ')}`);
                 }
@@ -371,6 +375,15 @@ class AISidebar extends React.Component {
                             this.props.toolboxXML
                         );
                         counts.scripts += result.count;
+                        console.log('[AI Sidebar Debug]', {
+    sprite: group.name,
+    expectedScripts: result.count,
+    currentTarget: vm.editingTarget && vm.editingTarget.getName(),
+    targetMatches: vm.editingTarget && vm.editingTarget.id === group.id,
+    workspaceBlocks: AddonHooks.blocklyWorkspace.getAllBlocks(false).length,
+    vmBlocks: Object.keys(vm.editingTarget.blocks._blocks).length,
+    vmScripts: vm.editingTarget.blocks._scripts.length
+});
                         warnings.push(...result.warnings.map(warning => `${group.name}: ${warning}`));
                     }
                 } finally {

@@ -110,14 +110,15 @@ scratch-costume-json のコードフェンスで
   :value<shadowType 初期値> は既定のシャドウ型を表します。
 - fields と inputs には一覧にある名前だけを指定します。
   メニュー値も推測せず、一覧や現在のプロジェクトの値を使います。
-- dropdown、変数、リスト、ブロードキャストの選択欄は必ず fields に指定します。
-  例: {"opcode":"data_changevariableby","fields":{"VARIABLE":"スコア"},"inputs":{"VALUE":1}}
-  例: {"opcode":"event_broadcast","fields":{"BROADCAST_OPTION":"ゲームオーバー"}}
-  VARIABLE / LIST / BROADCAST_OPTION を inputs に入れてはいけません。
-- 数値・文字列は値入力の inputs に直接指定します。
-  レポーターや真偽ブロックは {"opcode":"..."} 形式にします。
-  値入力の既定シャドウがメニューの場合は、一覧に書かれた shadow opcode を
-  inputs 内の子ブロックとして指定し、その子の fields で選択値を指定します。
+- fields と inputs の区別は、必ずブロック一覧の field / value / stack 表記に従います。
+- 一覧で field NAME=... と示された項目だけを fields に指定します。
+- 一覧で NAME:value と示された項目は inputs に指定します。
+- 一覧で NAME:stack と示された項目は inputs にブロック配列として指定します。
+- dropdown、変数、リスト、ブロードキャストなどの意味だけで fields / inputs を判断してはいけません。選択欄でも、一覧が value と示す場合は inputs です。
+- value の既定 shadow がメニュー選択用の場合は、一覧に記載された shadow opcode の子ブロックを inputs に指定し、選択値はその子ブロックの fields に指定します。
+- value の既定 shadow が数値・文字列用の場合は、数値・文字列を inputs に直接指定します。独自の shadow/value オブジェクトは作りません。
+- VARIABLE / LIST / BROADCAST_OPTION という名前だけを根拠に fields / inputs を決めてはいけません。
+- fields / inputs に指定できる名前は一覧にあるものだけです。カタログにない入力名や field 名を追加してはいけません。
 - 数値入力の例: {"inputs":{"FROM":-200,"TO":200}}
   文字列入力も文字列を直接指定します。
 - inputs の値に {"shadow":"math_number","value":-200} のような
@@ -128,8 +129,9 @@ scratch-costume-json のコードフェンスで
 - scripts はスクリプトごとの配列です。
   各スクリプトは上から下につながるブロック配列です。
 - 変数・メッセージを使う場合は、variables / broadcasts に必ず定義します。
-  変数名は fields.VARIABLE、メッセージ名は fields.BROADCAST_OPTION と
-  一字一句同じにします。生成する変数はステージ共有にします。
+  選択欄への指定方法はブロック一覧に従います。field と示されている場合は、
+  その field の値を variables / broadcasts の定義名と一字一句同じにします。
+  生成する変数はステージ共有にします。
 - 変数・リストは必要な場合だけ使い、既存のものが渡されていれば
   正確な名前を使います。
 - ユーザーが明確に全置き換えを頼んだ場合以外は mode を add にします。
