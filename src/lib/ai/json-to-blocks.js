@@ -449,10 +449,9 @@ const insertProgram = (ScratchBlocks, workspace, program, toolboxXML) => {
         throw new Error(`ブロックJSONに不整合があります。追加前に修正してください:\n${warnings.join('\n')}`);
     }
     const dom = ScratchBlocks.Xml.textToDom(xml);
-    console.log('[AI Events Debug]', {
-        enabled: ScratchBlocks.Events.isEnabled(),
-        listenerCount: workspace.getListeners().length
-    });
+    console.log('[AI Insert Event State]', {
+    enabled: ScratchBlocks.Events.isEnabled()
+});
     ScratchBlocks.Events.setGroup(true);
     let count = 0;
     try {
@@ -469,7 +468,20 @@ const insertProgram = (ScratchBlocks, workspace, program, toolboxXML) => {
         const x = 40;
 
         for (const top of Array.from(dom.children)) {
+            const debugListener = e => {
+    console.log('[AI Blockly Event]', {
+        type: e.type,
+        blockId: e.blockId
+    });
+};
+workspace.addChangeListener(debugListener);
+workspace.removeChangeListener(debugListener);
             const block = ScratchBlocks.Xml.domToBlock(top, workspace);
+            console.log('[AI Created Block]', {
+    id: block.id,
+    type: block.type,
+    eventsEnabled: ScratchBlocks.Events.isEnabled()
+});
             block.moveBy(x, y);
             const size = block.getHeightWidth ? block.getHeightWidth() : {height: 100};
             y += size.height + 48;
